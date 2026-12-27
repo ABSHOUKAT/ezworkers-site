@@ -18,26 +18,30 @@ from datetime import datetime, timezone, timedelta
 
 SB_URL  = os.environ['SUPABASE_URL']
 SB_KEY  = os.environ['SUPABASE_SERVICE_KEY']
+# New Supabase keys go in the apikey header only; old ones also need Authorization
+SB_HEADERS = {'apikey': SB_KEY}
+if SB_KEY.startswith('eyJ'):
+    SB_HEADERS['Authorization'] = f'Bearer {SB_KEY}'
 BREVO   = os.environ['BREVO_API_KEY']
 SITE    = os.environ.get('SITE_URL', 'https://ezworkers.com')
 
 def sb_get(path, params=None):
     r = requests.get(f'{SB_URL}/rest/v1{path}',
-        headers={'apikey': SB_KEY, 'Authorization': f'Bearer {SB_KEY}'},
+        headers={**SB_HEADERS},
         params=params, timeout=15)
     r.raise_for_status()
     return r.json()
 
 def sb_patch(path, data):
     r = requests.patch(f'{SB_URL}/rest/v1{path}',
-        headers={'apikey': SB_KEY, 'Authorization': f'Bearer {SB_KEY}', 'Content-Type': 'application/json'},
+        headers={**SB_HEADERS, 'Content-Type': 'application/json'},
         json=data, timeout=15)
     return r.ok
 
 def get_user_email(user_id):
     try:
         r = requests.get(f'{SB_URL}/auth/v1/admin/users/{user_id}',
-            headers={'apikey': SB_KEY, 'Authorization': f'Bearer {SB_KEY}'}, timeout=10)
+            headers={**SB_HEADERS}, timeout=10)
         if r.ok:
             return r.json().get('email', '')
     except:
@@ -79,6 +83,7 @@ def notify_new_applications():
     apps = sb_get('/applications',
         {'employer_notified': 'eq.false',
          'select': '*,jobs(id,title,company,apply_url),profiles(full_name,headline,country,nationality,visa_status,experience_years,cv_url)',
+         'applied_at': 'lt.' + (datetime.now(timezone.utc) - timedelta(minutes=15)).strftime('%Y-%m-%dT%H:%M:%SZ'),
          'order': 'applied_at.desc',
          'limit': '50'})
 
@@ -110,7 +115,7 @@ def notify_new_applications():
         # We use the applicant's profile user_id chain to find the job poster
         # Simpler: send to the apply_url email if it contains @
         apply_url = job.get('apply_url', '')
-        employer_email = apply_url if '@' in apply_url and '.' in apply_url else ''
+        employer_email = apply_url if '@' in apply_url and not apply_url.startswith('http') else ''
 
         if employer_email:
             n = len(appl)
@@ -138,6 +143,9 @@ def notify_new_applications():
             ok = send_email(employer_email, 'Hiring Manager',
                 f'{n} new application{"s" if n>1 else ""} — {job_title} | EzWorkers', html)
             print(f'  Employer notify ({employer_email}): {"SENT" if ok else "FAILED"} — {n} applicant(s) for "{job_title}"')
+
+            if not ok:
+                continue  # try again on the next run
 
         # Mark all as notified
         for a in appl:

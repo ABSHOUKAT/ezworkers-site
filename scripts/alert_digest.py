@@ -17,11 +17,15 @@ from datetime import datetime, timezone, timedelta
 
 SB_URL  = os.environ['SUPABASE_URL']
 SB_KEY  = os.environ['SUPABASE_SERVICE_KEY']
+# New Supabase keys go in the apikey header only; old ones also need Authorization
+SB_HEADERS = {'apikey': SB_KEY}
+if SB_KEY.startswith('eyJ'):
+    SB_HEADERS['Authorization'] = f'Bearer {SB_KEY}'
 BREVO   = os.environ['BREVO_API_KEY']
 SITE    = os.environ.get('SITE_URL', 'https://ezworkers.com')
 
 def sb(path, params=None):
-    headers = {'apikey': SB_KEY, 'Authorization': f'Bearer {SB_KEY}'}
+    headers = {**SB_HEADERS}
     r = requests.get(f'{SB_URL}/rest/v1{path}', headers=headers, params=params, timeout=15)
     r.raise_for_status()
     return r.json()
@@ -111,7 +115,7 @@ def main():
         try:
             r = requests.get(
                 f'{SB_URL}/auth/v1/admin/users/{user_id}',
-                headers={'apikey': SB_KEY, 'Authorization': f'Bearer {SB_KEY}'},
+                headers={**SB_HEADERS},
                 timeout=10
             )
             if not r.ok:
